@@ -1,0 +1,368 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Skylink - Minimal Student & Attendance</title>
+  <style>
+    /* Simple, clean styling (no external CSS needed) */
+    :root{--accent:#0b72f5;--muted:#666}
+    body{font-family:system-ui,-apple-system,Segoe UI,Roboto,'Helvetica Neue',Arial;margin:0;padding:0;background:#f6f8fb;color:#111}
+    header{background:#fff;border-bottom:1px solid #e6e9ef;padding:18px 20px;display:flex;align-items:center;gap:12px}
+    h1{font-size:18px;margin:0}
+    .container{max-width:1100px;margin:18px auto;padding:18px}
+    .grid{display:grid;grid-template-columns:320px 1fr;gap:18px}
+    .card{background:#fff;border:1px solid #e6e9ef;padding:12px;border-radius:10px}
+    label{display:block;font-size:13px;margin-top:8px;color:var(--muted)}
+    input,select,textarea{width:100%;padding:8px;border:1px solid #d6dbe8;border-radius:6px;margin-top:6px}
+    button{background:var(--accent);color:#fff;padding:8px 10px;border:none;border-radius:7px;cursor:pointer}
+    small{color:var(--muted)}
+    .list{max-height:420px;overflow:auto;margin-top:10px}
+    table{width:100%;border-collapse:collapse}
+    th,td{padding:8px;border-bottom:1px solid #eef2f7;text-align:left;font-size:13px}
+    .muted{color:var(--muted);font-size:13px}
+    .flex{display:flex;gap:8px;align-items:center}
+    .checkbox-inline{display:inline-flex;gap:8px;align-items:center}
+    .attendance-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+    .pill{padding:6px 8px;border-radius:999px;background:#f1f5ff;color:#0b3ea8;font-weight:600;font-size:12px}
+    .popup{position:fixed;left:0;top:0;right:0;bottom:0;background:rgba(0,0,0,0.45);display:flex;align-items:center;justify-content:center}
+    .popup .card{max-width:720px}
+    .top-actions{display:flex;gap:8px;margin-left:auto}
+    .instructor-list{display:flex;flex-direction:column;gap:6px}
+    .tag{background:#eef6ff;padding:4px 8px;border-radius:6px;font-size:12px}
+    .danger{background:#ffeef0;color:#9b1c2b}
+    .success{background:#ecfdf3;color:#0b7b3a}
+    footer{margin-top:18px;text-align:center;color:var(--muted);font-size:13px}
+  </style>
+  <!-- html2canvas for screenshotting attendance popup so instructors can save/share -->
+  <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
+</head>
+<body>
+  <header>
+    <h1>Skylink — Minimal Student & Attendance</h1>
+    <div class="top-actions">
+      <button id="exportBtn">Export JSON</button>
+      <button id="clearBtn" class="danger">Clear All</button>
+    </div>
+  </header>
+
+  <div class="container">
+    <div class="grid">
+      <!-- LEFT: Forms -->
+      <div>
+        <div class="card">
+          <h3>Add / Edit Student</h3>
+          <small class="muted">All data saved locally in your browser (localStorage). Use Export to backup.</small>
+          <div id="studentForm">
+            <label>Full name<input id="s_name"/></label>
+            <label>Board<select id="s_board"><option value="cbse">CBSE</option><option value="state">State</option><option value="isc">ISC</option><option value="other">Other</option></select></label>
+            <label>Board verification status<select id="s_board_status"><option value="pending">Pending</option><option value="verified">Verified</option><option value="failed">Failed</option></select></label>
+
+            <label>Medical Class<select id="s_medical"><option value="none">None</option><option value="class2">Class 2</option><option value="class1">Class 1</option></select></label>
+            <label>Subjects taken (comma separated)<input id="s_subjects" placeholder="Aero, Nav, Meteorology"/></label>
+            <label>Subjects ongoing (comma separated)<input id="s_ongoing" placeholder="VFR, IFR"/></label>
+            <label>Exams finished (number)<input id="s_exams" type="number" min="0" value="0"/></label>
+
+            <div style="display:flex;gap:8px;margin-top:10px">
+              <button id="addStudent">Add / Update Student</button>
+              <button id="resetStudent" type="button">Reset</button>
+            </div>
+
+            <input id="editingId" type="hidden" />
+          </div>
+        </div>
+
+        <div class="card" style="margin-top:12px">
+          <h3>Instructor (Admin only)</h3>
+          <small class="muted">Add instructors (only via admin password).</small>
+          <label>Admin password<input id="adminPass" type="password" placeholder="default: skylink123"/></label>
+          <label>Instructor name<input id="in_name" placeholder="Name"/></label>
+          <label>Instructor mobile (optional)<input id="in_mobile" placeholder="+91..."/></label>
+          <div style="display:flex;gap:8px;margin-top:8px"><button id="addInstructor">Add Instructor</button><button id="listInstrBtn">Show Instructors</button></div>
+        </div>
+
+        <div class="card" style="margin-top:12px">
+          <h3>Attendance — Instructor Marks</h3>
+          <label>Select Instructor<select id="att_instructor"></select></label>
+          <label>Select Subject<select id="att_subject"></select></label>
+          <label>Select Date<input id="att_date" type="date"/></label>
+
+          <div id="studentsForAttendance" style="margin-top:10px"></div>
+
+          <div style="display:flex;gap:8px;margin-top:10px">
+            <button id="markAttendance">Mark Attendance</button>
+            <button id="previewAttendance">Preview Popup</button>
+          </div>
+
+        </div>
+
+      </div>
+
+      <!-- RIGHT: Lists / reports -->
+      <div>
+        <div class="card">
+          <div style="display:flex;align-items:center;gap:8px;justify-content:space-between">
+            <h3>Students</h3>
+            <div style="display:flex;gap:8px;align-items:center">
+              <input id="searchStudent" placeholder="Search name or board"/>
+              <select id="filterBoard"><option value="all">All boards</option><option value="cbse">CBSE</option><option value="state">State</option><option value="isc">ISC</option><option value="other">Other</option></select>
+            </div>
+          </div>
+
+          <div class="list" id="studentList"></div>
+        </div>
+
+        <div class="card" style="margin-top:12px">
+          <h3>Attendance Report</h3>
+          <label>Choose month<input id="report_month" type="month"/></label>
+          <div style="margin-top:8px"><button id="showReport">Show Month Report</button></div>
+          <div id="reportArea" style="margin-top:12px"></div>
+        </div>
+
+      </div>
+    </div>
+
+    <footer>Minimal local (no server). Use Export to backup. For multi-device or WhatsApp auto-sending you'll need a small server or third-party integration.</footer>
+  </div>
+
+  <!-- Popup area (hidden) -->
+  <div id="popupWrap" style="display:none"></div>
+
+  <script>
+    /*********************************************
+     * Minimal Student & Attendance System
+     * Single-file, no backend. Data stored in localStorage.
+     * Features implemented:
+     * - Add/edit students with board, medical class, subjects, exams count
+     * - Add instructors (admin password required)
+     * - Instructors mark attendance for a chosen date and subject
+     * - Student & instructor attendance stored
+     * - Popup preview with option to download screenshot (for sharing via WhatsApp)
+     * - Export / Clear data
+     * Notes & limitations are in the chat response below.
+     *********************************************/
+
+    // -- simple storage helpers
+    const STORAGE_KEY = 'skylink_data_v1';
+    const DEFAULT_ADMIN_PASS = 'skylink123'; // change locally if needed
+
+    function loadData(){
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return {students:[], instructors:[], attendance:{}, instructorAttendance:{}};
+      try{ return JSON.parse(raw) }catch(e){ return {students:[], instructors:[], attendance:{}, instructorAttendance:{}} }
+    }
+    function saveData(d){ localStorage.setItem(STORAGE_KEY, JSON.stringify(d)); }
+
+    let data = loadData();
+
+    // -- utilities
+    function uid(prefix='id'){return prefix+'_'+Math.random().toString(36).slice(2,9)}
+
+    // -- Students CRUD
+    const s_name = document.getElementById('s_name');
+    const s_board = document.getElementById('s_board');
+    const s_board_status = document.getElementById('s_board_status');
+    const s_medical = document.getElementById('s_medical');
+    const s_subjects = document.getElementById('s_subjects');
+    const s_ongoing = document.getElementById('s_ongoing');
+    const s_exams = document.getElementById('s_exams');
+    const addStudentBtn = document.getElementById('addStudent');
+    const resetStudentBtn = document.getElementById('resetStudent');
+    const editingId = document.getElementById('editingId');
+
+    function renderStudentList(filter=''){
+      const container = document.getElementById('studentList'); container.innerHTML='';
+      const q = filter.toLowerCase();
+      data.students.forEach(st=>{
+        if (q){
+          if (!(st.name.toLowerCase().includes(q) || st.board.toLowerCase().includes(q))) return;
+        }
+        const el = document.createElement('div'); el.className='card'; el.style.marginBottom='8px';
+        el.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center"><div>
+          <strong>${st.name}</strong><div class='muted'>${st.board} • ${st.board_status} • med:${st.medical}</div>
+          <div class='muted' style='margin-top:6px'>Subjects: ${st.subjects.join(', ') || '-'} | Ongoing: ${st.ongoing.join(', ') || '-'}</div>
+          <div class='muted'>Exams finished: ${st.exams}</div>
+        </div>
+        <div style='display:flex;flex-direction:column;gap:6px'>
+          <button data-id='${st.id}' class='editBtn'>Edit</button>
+          <button data-id='${st.id}' class='deleteBtn danger'>Delete</button>
+        </div></div>`;
+        container.appendChild(el);
+      });
+
+      // attach handlers
+      document.querySelectorAll('.editBtn').forEach(b=>b.onclick=e=>{
+        const id = b.dataset.id; const st = data.students.find(x=>x.id===id); if(!st) return;
+        s_name.value = st.name; s_board.value=st.board; s_board_status.value=st.board_status; s_medical.value=st.medical;
+        s_subjects.value = st.subjects.join(', '); s_ongoing.value = st.ongoing.join(', '); s_exams.value = st.exams; editingId.value = st.id;
+      });
+      document.querySelectorAll('.deleteBtn').forEach(b=>b.onclick=e=>{
+        if (!confirm('Delete this student?')) return; const id=b.dataset.id; data.students = data.students.filter(x=>x.id!==id); saveData(data); renderStudentList(document.getElementById('searchStudent').value||document.getElementById('filterBoard').value);
+      });
+    }
+
+    addStudentBtn.onclick = ()=>{
+      const name = s_name.value.trim(); if(!name){alert('Enter student name');return}
+      const id = editingId.value || uid('stu');
+      const student = {id,name,board:s_board.value,board_status:s_board_status.value,medical:s_medical.value,subjects: s_subjects.value? s_subjects.value.split(',').map(x=>x.trim()).filter(Boolean):[],ongoing: s_ongoing.value? s_ongoing.value.split(',').map(x=>x.trim()).filter(Boolean):[],exams: Number(s_exams.value||0)};
+      const exists = data.students.find(x=>x.id===id);
+      if (exists){ Object.assign(exists, student); }
+      else { data.students.push(student); }
+      saveData(data); renderStudentList(); resetForm(); populateStudentsForAttendance();
+    }
+    resetStudentBtn.onclick = resetForm;
+    function resetForm(){ s_name.value=''; s_board.value='cbse'; s_board_status.value='pending'; s_medical.value='none'; s_subjects.value=''; s_ongoing.value=''; s_exams.value=0; editingId.value=''; }
+
+    // -- Instructors
+    const in_name = document.getElementById('in_name'); const in_mobile = document.getElementById('in_mobile'); const adminPassInput = document.getElementById('adminPass');
+    const addInstructorBtn = document.getElementById('addInstructor'); const listInstrBtn = document.getElementById('listInstrBtn');
+
+    function populateInstructors(){
+      const sel = document.getElementById('att_instructor'); sel.innerHTML='';
+      data.instructors.forEach(i=>{
+        const o = document.createElement('option'); o.value = i.id; o.textContent = i.name; sel.appendChild(o);
+      });
+    }
+
+    addInstructorBtn.onclick = ()=>{
+      const pass = adminPassInput.value || '';
+      if (pass !== DEFAULT_ADMIN_PASS){ alert('Admin password incorrect. Use the correct admin password to add instructors.'); return }
+      const name = in_name.value.trim(); if(!name){alert('Enter instructor name');return}
+      const ins = {id: uid('ins'), name, mobile: in_mobile.value||''}; data.instructors.push(ins); saveData(data); populateInstructors(); alert('Instructor added'); in_name.value=''; in_mobile.value='';
+    }
+
+    listInstrBtn.onclick = ()=>{
+      alert('Instructors:\n' + data.instructors.map(i=>i.name+' '+(i.mobile?('('+i.mobile+')'):'')).join('\n'));
+    }
+
+    // -- Attendance UI
+    const att_subject = document.getElementById('att_subject'); const att_date = document.getElementById('att_date');
+    function populateSubjects(){
+      // derive subjects from students (all unique)
+      const subjects = new Set(); data.students.forEach(s=>{ s.subjects.forEach(sub=>subjects.add(sub)); s.ongoing.forEach(sub=>subjects.add(sub)); });
+      att_subject.innerHTML='';
+      const def = document.createElement('option'); def.value='general'; def.textContent='General/Class'; att_subject.appendChild(def);
+      Array.from(subjects).filter(Boolean).forEach(s=>{ const o=document.createElement('option'); o.value=s; o.textContent=s; att_subject.appendChild(o); });
+    }
+
+    function populateStudentsForAttendance(){
+      const wrap = document.getElementById('studentsForAttendance'); wrap.innerHTML='';
+      if (!data.students.length) { wrap.innerHTML = '<div class="muted">No students yet</div>'; return }
+      const list = document.createElement('div'); list.className='instructor-list';
+      data.students.forEach(st=>{
+        const row = document.createElement('div'); row.className='checkbox-inline';
+        row.innerHTML = `<input type='checkbox' data-id='${st.id}' class='attChk' id='chk_${st.id}'><label for='chk_${st.id}'>${st.name} <small class='muted'>(${st.board})</small></label>`;
+        list.appendChild(row);
+      }); wrap.appendChild(list);
+    }
+
+    // ensure today's date default
+    att_date.valueAsDate = new Date();
+
+    function markAttendance(showPopup=true){
+      const instructorId = document.getElementById('att_instructor').value; if(!instructorId){alert('Select instructor');return}
+      const subject = att_subject.value || 'general';
+      const date = att_date.value; if(!date){alert('Select date');return}
+      const checked = Array.from(document.querySelectorAll('.attChk')).filter(c=>c.checked).map(c=>c.dataset.id);
+      // attendance object keyed by date: { '2025-10-25': {subject:..., instructor:..., present:[ids], timestamp:..., note:''}}
+      if (!data.attendance[date]) data.attendance[date] = [];
+      data.attendance[date].push({id: uid('att'), subject, instructor: instructorId, present: checked, timestamp: new Date().toISOString()});
+
+      // mark instructor attendance (simple record)
+      if (!data.instructorAttendance[date]) data.instructorAttendance[date] = {};
+      data.instructorAttendance[date][instructorId] = {present:true, subject, timestamp: new Date().toISOString()};
+
+      saveData(data);
+      if (showPopup) showAttendancePopup(date, data.attendance[date][data.attendance[date].length-1]);
+      populateStudentsForAttendance();
+    }
+
+    document.getElementById('markAttendance').onclick = ()=> markAttendance(true);
+    document.getElementById('previewAttendance').onclick = ()=> markAttendance(true);
+
+    // -- Popup preview + download (for WhatsApp sharing)
+    function showAttendancePopup(date, attRecord){
+      const popupWrap = document.getElementById('popupWrap'); popupWrap.innerHTML = '';
+      const p = document.createElement('div'); p.className='popup';
+      const card = document.createElement('div'); card.className='card'; card.style.width='640px';
+      const instr = data.instructors.find(i=>i.id===attRecord.instructor);
+      const presentNames = attRecord.present.map(id=>{ const s = data.students.find(x=>x.id===id); return s?s.name:'?'; }).join(', ');
+      card.innerHTML = `<h3>Attendance — ${date}</h3>
+        <div class='muted'>Instructor: ${instr?instr.name:'Unknown'}</div>
+        <div class='muted'>Subject: ${attRecord.subject}</div>
+        <div style='margin-top:10px'><strong>Present (${attRecord.present.length})</strong><div class='muted'>${presentNames || '(none)'}</div></div>
+        <div style='margin-top:12px;display:flex;gap:8px'><button id='downloadShot'>Download Image</button><button id='openWhats'>Open WhatsApp Web (attach image)</button><button id='closePopup'>Close</button></div>
+        <div style='margin-top:8px' class='muted'>Download the image and attach when WhatsApp opens. Auto-attaching images requires a backend / WhatsApp Business API.</div>
+      `;
+
+      p.appendChild(card); popupWrap.appendChild(p); popupWrap.style.display='block';
+
+      document.getElementById('closePopup').onclick = ()=> { popupWrap.style.display='none'; popupWrap.innerHTML=''; }
+      document.getElementById('openWhats').onclick = ()=> {
+        const phoneList = attRecord.present.map(id=>{ const s=data.students.find(x=>x.id===id); return s && s.phone? s.phone : null }).filter(Boolean);
+        // can't attach image automatically; open WhatsApp Web with message
+        const text = encodeURIComponent(`Attendance for ${date} by ${instr?instr.name:'Instructor'}\nSubject: ${attRecord.subject}\nPresent: ${presentNames}`);
+        window.open('https://web.whatsapp.com/send?text='+text,'_blank');
+      }
+
+      document.getElementById('downloadShot').onclick = ()=>{
+        // take screenshot of card
+        html2canvas(card).then(canvas=>{
+          const url = canvas.toDataURL('image/png');
+          const a = document.createElement('a'); a.href = url; a.download = `attendance_${date}.png`; a.click();
+        });
+      }
+    }
+
+    // -- Reports
+    document.getElementById('showReport').onclick = ()=>{
+      const m = document.getElementById('report_month').value; if(!m){alert('Choose month');return}
+      // m looks like 2025-10
+      const [y,mm] = m.split('-'); const targetMonth = mm; const targetYear = y;
+      const container = document.getElementById('reportArea'); container.innerHTML = '';
+      // iterate attendance dates
+      const rows = [];
+      for (const date in data.attendance){
+        if (!Object.prototype.hasOwnProperty.call(data.attendance,date)) continue;
+        const parts = date.split('-'); if (parts[0]===targetYear && parts[1]===targetMonth){
+          data.attendance[date].forEach(rec=>{
+            rows.push({date,subject:rec.subject,instructor: (data.instructors.find(i=>i.id===rec.instructor)||{name:'unknown'}).name, presentCount: rec.present.length});
+          });
+        }
+      }
+      if (!rows.length){ container.innerHTML = '<div class="muted">No attendance records for selected month.</div>'; return }
+      const tbl = document.createElement('table'); tbl.innerHTML = `<thead><tr><th>Date</th><th>Subject</th><th>Instructor</th><th>Present</th></tr></thead>`;
+      const tb = document.createElement('tbody'); rows.forEach(r=>{ const tr=document.createElement('tr'); tr.innerHTML=`<td>${r.date}</td><td>${r.subject}</td><td>${r.instructor}</td><td>${r.presentCount}</td>`; tb.appendChild(tr); }); tbl.appendChild(tb); container.appendChild(tbl);
+    }
+
+    // -- Export / Clear
+    document.getElementById('exportBtn').onclick = ()=>{
+      const blob = new Blob([JSON.stringify(data,null,2)],{type:'application/json'});
+      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'skylink_data.json'; a.click();
+    }
+    document.getElementById('clearBtn').onclick = ()=>{
+      if (!confirm('Clear all data in this browser? This cannot be undone unless you exported a backup.')) return; localStorage.removeItem(STORAGE_KEY); data = loadData(); renderAll();
+    }
+
+    // -- Initial render
+    function renderAll(){ renderStudentList(); populateStudentsForAttendance(); populateInstructors(); populateSubjects(); }
+    renderAll();
+
+    // hook search/filter
+    document.getElementById('searchStudent').oninput = ()=> renderStudentList(document.getElementById('searchStudent').value);
+    document.getElementById('filterBoard').onchange = ()=>{
+      const val = document.getElementById('filterBoard').value; if (val==='all') return renderStudentList(''); renderStudentList(val);
+    }
+
+    // load saved data into UI
+    // (re-hydrate data var above)
+
+    // ensure data objects exist
+    if (!data.attendance) data.attendance = {};
+    if (!data.instructorAttendance) data.instructorAttendance = {};
+    saveData(data);
+    renderAll();
+
+  </script>
+</body>
+</html>
